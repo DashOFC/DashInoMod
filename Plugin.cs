@@ -17,31 +17,26 @@ namespace DashInoMod
         public const string PluginName = "DashInoMod";
         public const string PluginVersion = "1.0.0";
 
-        // Estados sincronizados
         public static bool ModAtivo = false;
-        public static bool ChatVidenteBloqueado = true; // Alternado pelo host com /block
+        public static bool ChatVidenteBloqueado = true;
         public static byte VidentePlayerId = byte.MaxValue;
         public static bool VidenteDespertou = false;
 
-        // Configuracoes solicitadas
         public const float KillCooldownVidente = 20f;
         public const float VisaoVidente = 2.0f;
 
-        // Controle visual e de tempo
         public static float TempoRestanteCreditoVolkmann = 0f;
         public static string TextoAvisoSabotagem = "";
         public static float TempoAvisoSabotagem = 0f;
         public static float TempoCooldownLocal = 0f;
 
-        // RPC customizado
         public const byte CustomRpcId = 211;
 
         public override void Load()
         {
             var harmony = new Harmony(PluginGuid);
             harmony.PatchAll();
-
-            Log.LogInfo("DashInoMod v1.0.0 carregado! Comandos do Host: /modino, /block.");
+            Log.LogInfo("DashInoMod v1.0.0 carregado!");
         }
 
         public static void ResetarEstadoPartida()
@@ -133,7 +128,9 @@ namespace DashInoMod
                 if (pid == byte.MaxValue) continue;
 
                 if (IsImpostorPlayer(pc) || IsNeutralPlayer(pc) || IsLazyPlayer(pc))
+                {
                     continue;
+                }
 
                 candidatos.Add(pid);
             }
@@ -180,7 +177,6 @@ namespace DashInoMod
                 var netIdProp = AccessTools.Property(pcType, "NetId") ?? AccessTools.Field(pcType, "NetId");
                 uint netId = Convert.ToUInt32(netIdProp.GetValue(localPlayer));
 
-                // Flag: 1 = SendToAll (-1)
                 var writer = startRpc.Invoke(clientInstance, new object[] { netId, CustomRpcId, 1, -1 });
                 if (writer == null) return;
 
@@ -268,7 +264,9 @@ namespace DashInoMod
                     addChat.Invoke(chat, new object[] { localPlayer, mensagem, false });
                 }
             }
-            catch { }
+            catch
+            {
+            }
         }
 
         public static void MostrarAvisoSabotagem(string texto)
@@ -332,10 +330,14 @@ namespace DashInoMod
                 {
                     var teamType = GetMember(role, "TeamType");
                     if (teamType != null && teamType.ToString().Contains("Impostor"))
+                    {
                         return true;
+                    }
                 }
             }
-            catch { }
+            catch
+            {
+            }
             return false;
         }
 
@@ -349,10 +351,14 @@ namespace DashInoMod
                 {
                     string roleName = role.GetType().Name.ToLowerInvariant();
                     if (roleName.Contains("neutral") || roleName.Contains("jackal") || roleName.Contains("jester") || roleName.Contains("executioner"))
+                    {
                         return true;
+                    }
                 }
             }
-            catch { }
+            catch
+            {
+            }
             return false;
         }
 
@@ -366,10 +372,14 @@ namespace DashInoMod
                 {
                     string roleName = role.GetType().Name.ToLowerInvariant();
                     if (roleName.Contains("lazy") || roleName.Contains("preguic"))
+                    {
                         return true;
+                    }
                 }
             }
-            catch { }
+            catch
+            {
+            }
             return false;
         }
 
@@ -398,11 +408,16 @@ namespace DashInoMod
 
                     var isComplete = GetMember(task, "IsComplete");
                     if (isComplete != null && !Convert.ToBoolean(isComplete))
+                    {
                         return false;
+                    }
                 }
                 return true;
             }
-            catch { return false; }
+            catch
+            {
+                return false;
+            }
         }
 
         public static object GetStaticOrProp(Type type, string name)
@@ -421,7 +436,6 @@ namespace DashInoMod
         }
     }
 
-    // 1. Comandos do Host (/modino e /block) e bloqueio de chat do Vidente na reuniao quando /block estiver ativo
     [HarmonyPatch]
     public static class ChatCommandAndBlockPatch
     {
@@ -446,14 +460,15 @@ namespace DashInoMod
                     {
                         var textArea = DashInoModPlugin.GetMember(freeChat, "textArea");
                         if (textArea != null)
+                        {
                             msg = DashInoModPlugin.GetMember(textArea, "text") as string;
+                        }
                     }
                 }
 
                 if (string.IsNullOrWhiteSpace(msg)) return true;
                 string texto = msg.Trim();
 
-                // Comando /modino (apenas Host)
                 if (texto.Equals("/modino", StringComparison.OrdinalIgnoreCase))
                 {
                     if (DashInoModPlugin.EhHostLocal())
@@ -464,7 +479,6 @@ namespace DashInoMod
                     return false;
                 }
 
-                // Comando /block (apenas Host)
                 if (texto.Equals("/block", StringComparison.OrdinalIgnoreCase))
                 {
                     if (DashInoModPlugin.EhHostLocal())
@@ -475,7 +489,6 @@ namespace DashInoMod
                     return false;
                 }
 
-                // Se for o Vidente desperto e /block estiver ATIVADO, bloqueia o envio
                 if (DashInoModPlugin.SouOVidenteLocal() &&
                     DashInoModPlugin.VidenteEstaAtivoComPoderes() &&
                     DashInoModPlugin.ChatVidenteBloqueado)
@@ -503,11 +516,12 @@ namespace DashInoMod
             }
             var textArea = DashInoModPlugin.GetMember(freeChat, "textArea");
             if (textArea != null)
+            {
                 AccessTools.Method(textArea.GetType(), "Clear")?.Invoke(textArea, null);
+            }
         }
     }
 
-    // 2. Apaga na hora qualquer mensagem enviada pelo Vidente desperto quando /block estiver ATIVADO
     [HarmonyPatch]
     public static class ApagarMensagemVidentePatch
     {
@@ -527,9 +541,14 @@ namespace DashInoMod
                     DashInoModPlugin.VidentePlayerId == byte.MaxValue ||
                     !DashInoModPlugin.VidenteDespertou ||
                     !DashInoModPlugin.ChatVidenteBloqueado)
+                {
                     return;
+                }
 
                 if (__args == null || __args.Length == 0 || __args[0] == null) return;
 
                 byte senderId = DashInoModPlugin.GetPlayerId(__args[0]);
-               
+                if (senderId != DashInoModPlugin.VidentePlayerId) return;
+
+                var chatPool = DashInoModPlugin.GetMember(__instance, "chatPool");
+                if (chatPool == null) return

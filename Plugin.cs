@@ -561,24 +561,4 @@ namespace DashInoMod
                     return;
                 }
 
-                if (__args == null || __args.Length == 0 || __args[0] == null) return;
-
-                byte senderId = DashInoModPlugin.GetPlayerId(__args[0]);
-                if (senderId != DashInoModPlugin.VidentePlayerId) return;
-
-                var chatPool = DashInoModPlugin.GetMember(__instance, "chatPool");
-                if (chatPool == null) return;
-
-                var poolType = chatPool.GetType();
-                var activeMethod = AccessTools.Method(poolType, "DestroyAll");
-                if (activeMethod != null)
-                {
-                    activeMethod.Invoke(chatPool, null);
-                }
-            }
-            catch
-            {
-            }
-        }
-    }
-}
+            

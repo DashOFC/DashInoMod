@@ -154,7 +154,7 @@ namespace DashInoMod
 
             string nomeVidente = ObterNomePorId(VidentePlayerId) ?? "Um tripulante";
             EnviarMensagemGlobalOuLocal(
-                $"<color=#9B59B6><b>[VIDENTE]</b></color> <b>{nomeVidente}</b> completou todas as tasks e despertou como <color=#9B59B6><b>VIDENTE</b></color>!"
+                "<color=#9B59B6><b>[VIDENTE]</b></color> <b>" + nomeVidente + "</b> completou todas as tasks e despertou como <color=#9B59B6><b>VIDENTE</b></color>!"
             );
         }
 
@@ -551,4 +551,4 @@ namespace DashInoMod
                 if (senderId != DashInoModPlugin.VidentePlayerId) return;
 
                 var chatPool = DashInoModPlugin.GetMember(__instance, "chatPool");
-                if (chatPool == null) return
+                if (chatPool == null) r

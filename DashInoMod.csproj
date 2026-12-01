@@ -14,8 +14,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.793" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.793" GeneratePathProperty="true" />
     <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" />
-    <PackageReference Include="AmongUs.GameLibs.Steam" Version="2024.10.29" PrivateAssets="all" />
+    <PackageReference Include="AmongUs.GameLibs.Steam" Version="2024.10.29" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="$(PkgAmongUs_GameLibs_Steam)\lib\net6.0\*.dll" Private="false" />
+    <Reference Include="$(PkgBepInEx_Unity_IL2CPP)\lib\net6.0\*.dll" Private="false" />
   </ItemGroup>
 </Project>

@@ -5,7 +5,6 @@ using System.Reflection;
 using BepInEx;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
-using UnityEngine;
 
 namespace DashInoMod
 {
@@ -23,7 +22,6 @@ namespace DashInoMod
         public static bool VidenteDespertou = false;
 
         public const float KillCooldownVidente = 20f;
-        public const float VisaoVidente = 2.0f;
 
         public static float TempoRestanteCreditoVolkmann = 0f;
         public static string TextoAvisoSabotagem = "";
@@ -124,6 +122,7 @@ namespace DashInoMod
             foreach (var pc in allPlayers)
             {
                 if (pc == null) continue;
+
                 byte pid = GetPlayerId(pc);
                 if (pid == byte.MaxValue) continue;
 
@@ -137,7 +136,7 @@ namespace DashInoMod
 
             if (candidatos.Count > 0)
             {
-                var rng = new System.Random();
+                var rng = new Random();
                 VidentePlayerId = candidatos[rng.Next(candidatos.Count)];
             }
 
@@ -154,7 +153,7 @@ namespace DashInoMod
 
             string nomeVidente = ObterNomePorId(VidentePlayerId) ?? "Um tripulante";
             EnviarMensagemGlobalOuLocal(
-                "<color=#9B59B6><b>[VIDENTE]</b></color> <b>" + nomeVidente + "</b> completou todas as tasks e despertou como <color=#9B59B6><b>VIDENTE</b></color>!"
+                $"<color=#9B59B6><b>[VIDENTE]</b></color> <b>{nomeVidente}</b> completou todas as tasks e despertou como <color=#9B59B6><b>VIDENTE</b></color>!"
             );
         }
 
@@ -175,8 +174,9 @@ namespace DashInoMod
                 if (startRpc == null || finishRpc == null) return;
 
                 var netIdProp = AccessTools.Property(pcType, "NetId") ?? AccessTools.Field(pcType, "NetId");
-                uint netId = Convert.ToUInt32(netIdProp.GetValue(localPlayer));
+                if (netIdProp == null) return;
 
+                uint netId = Convert.ToUInt32(netIdProp.GetValue(localPlayer));
                 var writer = startRpc.Invoke(clientInstance, new object[] { netId, CustomRpcId, 1, -1 });
                 if (writer == null) return;
 
@@ -282,7 +282,8 @@ namespace DashInoMod
             var listObj = GetStaticOrProp(pcType, "AllPlayerControls");
             if (listObj == null) return result;
 
-            var countProp = AccessTools.Property(listObj.GetType(), "Count");
+            var countProp = AccessTools.Property(listObj.GetType(), "Count")
+                ?? AccessTools.Field(listObj.GetType(), "Count");
             var itemProp = AccessTools.Property(listObj.GetType(), "Item");
             if (countProp == null || itemProp == null) return result;
 
@@ -322,6 +323,7 @@ namespace DashInoMod
             {
                 var data = GetMember(playerControl, "Data");
                 if (data == null) return false;
+
                 var isImp = GetMember(data, "IsImpostor");
                 if (isImp != null && Convert.ToBoolean(isImp)) return true;
 
@@ -350,7 +352,8 @@ namespace DashInoMod
                 if (role != null)
                 {
                     string roleName = role.GetType().Name.ToLowerInvariant();
-                    if (roleName.Contains("neutral") || roleName.Contains("jackal") || roleName.Contains("jester") || roleName.Contains("executioner"))
+                    if (roleName.Contains("neutral") || roleName.Contains("jackal") ||
+                        roleName.Contains("jester") || roleName.Contains("executioner"))
                     {
                         return true;
                     }
@@ -394,7 +397,8 @@ namespace DashInoMod
                 var tasksObj = GetMember(localPlayer, "myTasks");
                 if (tasksObj == null) return false;
 
-                var countProp = AccessTools.Property(tasksObj.GetType(), "Count");
+                var countProp = AccessTools.Property(tasksObj.GetType(), "Count")
+                    ?? AccessTools.Field(tasksObj.GetType(), "Count");
                 var itemProp = AccessTools.Property(tasksObj.GetType(), "Item");
                 if (countProp == null || itemProp == null) return false;
 
@@ -423,16 +427,24 @@ namespace DashInoMod
         public static object GetStaticOrProp(Type type, string name)
         {
             if (type == null) return null;
-            return AccessTools.Property(type, name)?.GetValue(null)
-                ?? AccessTools.Field(type, name)?.GetValue(null);
+
+            var property = AccessTools.Property(type, name);
+            if (property != null) return property.GetValue(null);
+
+            var field = AccessTools.Field(type, name);
+            return field?.GetValue(null);
         }
 
         public static object GetMember(object instance, string name)
         {
             if (instance == null) return null;
-            var t = instance.GetType();
-            return AccessTools.Property(t, name)?.GetValue(instance)
-                ?? AccessTools.Field(t, name)?.GetValue(instance);
+
+            var type = instance.GetType();
+            var property = AccessTools.Property(type, name);
+            if (property != null) return property.GetValue(instance);
+
+            var field = AccessTools.Field(type, name);
+            return field?.GetValue(instance);
         }
     }
 
@@ -499,7 +511,8 @@ namespace DashInoMod
             }
             catch (Exception ex)
             {
-                BepInEx.Logging.Logger.CreateLogSource(DashInoModPlugin.PluginName).LogError("Erro no chat patch: " + ex.Message);
+                BepInEx.Logging.Logger.CreateLogSource(DashInoModPlugin.PluginName)
+                    .LogError("Erro no chat patch: " + ex.Message);
             }
 
             return true;
@@ -508,12 +521,14 @@ namespace DashInoMod
         private static void LimparCampoChat(object freeChat)
         {
             if (freeChat == null) return;
+
             var clear = AccessTools.Method(freeChat.GetType(), "Clear");
             if (clear != null)
             {
                 clear.Invoke(freeChat, null);
                 return;
             }
+
             var textArea = DashInoModPlugin.GetMember(freeChat, "textArea");
             if (textArea != null)
             {
@@ -530,6 +545,7 @@ namespace DashInoMod
         {
             var t = AccessTools.TypeByName("ChatController");
             if (t == null) return null;
+
             return AccessTools.GetDeclaredMethods(t).FirstOrDefault(m => m.Name == "AddChat");
         }
 
@@ -551,4 +567,18 @@ namespace DashInoMod
                 if (senderId != DashInoModPlugin.VidentePlayerId) return;
 
                 var chatPool = DashInoModPlugin.GetMember(__instance, "chatPool");
-                if (chatPool == null) r
+                if (chatPool == null) return;
+
+                var poolType = chatPool.GetType();
+                var activeMethod = AccessTools.Method(poolType, "DestroyAll");
+                if (activeMethod != null)
+                {
+                    activeMethod.Invoke(chatPool, null);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+}

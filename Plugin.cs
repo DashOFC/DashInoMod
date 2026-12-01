@@ -1,555 +1,99 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
 using BepInEx;
-using BepInEx.Unity.IL2CPP;
-using HarmonyLib;
+using BepInEx.IL2CPP;
+using Il2CppInterop.Runtime.Injection;
+using TMPro;
 using UnityEngine;
 
-namespace DashInoMod
+namespace DashInoMod;
+
+[BepInPlugin("dash.dashinomod", "DashInoMod", "1.0.0")]
+public sealed class Plugin : BasePlugin
 {
-    [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
-    [BepInProcess("Among Us.exe")]
-    public class DashInoModPlugin : BasePlugin
+    public override void Load()
     {
-        public const string PluginGuid = "com.dash.dashinomod";
-        public const string PluginName = "DashInoMod";
-        public const string PluginVersion = "1.0.0";
+        ClassInjector.RegisterTypeInIl2Cpp<DashInoModOverlay>();
+        AddComponent<DashInoModOverlay>();
 
-        // Estados sincronizados
-        public static bool ModAtivo = false;
-        public static bool ChatVidenteBloqueado = true; // Alternado pelo host com /block
-        public static byte VidentePlayerId = byte.MaxValue;
-        public static bool VidenteDespertou = false;
+        Log.LogInfo("DashInoMod: overlay visual carregado.");
+    }
+}
 
-        // Configuracoes solicitadas
-        public const float KillCooldownVidente = 20f;
-        public const float VisaoVidente = 2.0f;
+public sealed class DashInoModOverlay : MonoBehaviour
+{
+    private static readonly Color VidentePurple = new(0.64f, 0.30f, 0.95f, 1f);
 
-        // Controle visual e de tempo
-        public static float TempoRestanteCreditoVolkmann = 0f;
-        public static string TextoAvisoSabotagem = "";
-        public static float TempoAvisoSabotagem = 0f;
-        public static float TempoCooldownLocal = 0f;
+    private GUIStyle? _labelStyle;
+    private float _nextScanTime;
+    private float _volkmannMessageUntil = -1f;
+    private bool _roleScreenWasVisible;
 
-        // RPC customizado
-        public const byte CustomRpcId = 211;
+    public DashInoModOverlay(IntPtr ptr) : base(ptr)
+    {
+    }
 
-        public override void Load()
+    private void Update()
+    {
+        // Procura periodicamente o texto da tela de revelação da função.
+        if (Time.unscaledTime < _nextScanTime)
+            return;
+
+        _nextScanTime = Time.unscaledTime + 0.2f;
+        bool roleScreenVisible = false;
+
+        foreach (TMP_Text label in Resources.FindObjectsOfTypeAll<TMP_Text>())
         {
-            var harmony = new Harmony(PluginGuid);
-            harmony.PatchAll();
+            if (label == null || !label.isActiveAndEnabled)
+                continue;
 
-            Log.LogInfo("DashInoMod v1.0.0 carregado! Comandos do Host: /modino, /block.");
+            string text = label.text?.Trim() ?? "";
+
+            if (string.Equals(text, "Vidente", StringComparison.OrdinalIgnoreCase))
+                label.color = VidentePurple;
+
+            if (IsRoleScreenText(text))
+                roleScreenVisible = true;
         }
 
-        public static void ResetarEstadoPartida()
+        // Mostra uma vez quando a tela de função aparece, por 3 segundos.
+        if (roleScreenVisible && !_roleScreenWasVisible)
+            _volkmannMessageUntil = Time.unscaledTime + 3f;
+
+        _roleScreenWasVisible = roleScreenVisible;
+    }
+
+    private static bool IsRoleScreenText(string text)
+    {
+        return text.Contains("Tripulante", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Crewmate", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Impostor", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Vidente", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void OnGUI()
+    {
+        _labelStyle ??= new GUIStyle(GUI.skin.label)
         {
-            VidentePlayerId = byte.MaxValue;
-            VidenteDespertou = false;
-            TempoCooldownLocal = 0f;
-            TextoAvisoSabotagem = "";
-            TempoAvisoSabotagem = 0f;
-        }
+            alignment = TextAnchor.MiddleCenter,
+            richText = true,
+            fontSize = 20
+        };
 
-        public static bool EhHostLocal()
+        // Fixo durante a partida, na parte inferior central.
+        GUI.Label(
+            new Rect(0, Screen.height - 44, Screen.width, 36),
+            "Mod feito por <color=#00D9FF>Dash</color>",
+            _labelStyle
+        );
+
+        // Centro da tela durante 3 segundos após detectar a revelação.
+        if (Time.unscaledTime < _volkmannMessageUntil)
         {
-            var clientType = AccessTools.TypeByName("AmongUsClient");
-            var instance = GetStaticOrProp(clientType, "Instance");
-            if (instance == null) return false;
-
-            var amHostProp = AccessTools.Property(clientType, "AmHost") ?? AccessTools.Field(clientType, "AmHost");
-            return amHostProp != null && Convert.ToBoolean(amHostProp.GetValue(instance));
-        }
-
-        public static byte ObterIdJogadorLocal()
-        {
-            var pcType = AccessTools.TypeByName("PlayerControl");
-            var localPlayer = GetStaticOrProp(pcType, "LocalPlayer");
-            if (localPlayer == null) return byte.MaxValue;
-
-            var idProp = AccessTools.Property(pcType, "PlayerId") ?? AccessTools.Field(pcType, "PlayerId");
-            return idProp != null ? Convert.ToByte(idProp.GetValue(localPlayer)) : byte.MaxValue;
-        }
-
-        public static bool SouOVidenteLocal()
-        {
-            byte localId = ObterIdJogadorLocal();
-            return ModAtivo && VidentePlayerId != byte.MaxValue && localId == VidentePlayerId;
-        }
-
-        public static bool VidenteEstaAtivoComPoderes()
-        {
-            return ModAtivo && VidentePlayerId != byte.MaxValue && VidenteDespertou;
-        }
-
-        public static void AlternarModino()
-        {
-            if (!EhHostLocal()) return;
-
-            ModAtivo = !ModAtivo;
-            if (!ModAtivo)
-            {
-                ResetarEstadoPartida();
-            }
-
-            EnviarEstadoParaTodos();
-
-            string msg = ModAtivo
-                ? "[DashInoMod] Modo <color=#9B59B6><b>VIDENTE</b></color>: <color=#00FF88><b>ATIVADO</b></color>"
-                : "[DashInoMod] Modo <color=#9B59B6><b>VIDENTE</b></color>: <color=#FF4444><b>DESATIVADO</b></color>";
-
-            EnviarMensagemGlobalOuLocal(msg);
-        }
-
-        public static void AlternarBlock()
-        {
-            if (!EhHostLocal()) return;
-
-            ChatVidenteBloqueado = !ChatVidenteBloqueado;
-            EnviarEstadoParaTodos();
-
-            string msg = ChatVidenteBloqueado
-                ? "[DashInoMod] Chat do <color=#9B59B6><b>VIDENTE</b></color>: <color=#FF4444><b>BLOQUEADO</b></color>"
-                : "[DashInoMod] Chat do <color=#9B59B6><b>VIDENTE</b></color>: <color=#00FF88><b>DESBLOQUEADO</b></color>";
-
-            EnviarMensagemGlobalOuLocal(msg);
-        }
-
-        public static void SortearVidenteComoHost()
-        {
-            if (!EhHostLocal() || !ModAtivo) return;
-
-            ResetarEstadoPartida();
-
-            var allPlayers = GetAllPlayerControls();
-            var candidatos = new List<byte>();
-
-            foreach (var pc in allPlayers)
-            {
-                if (pc == null) continue;
-                byte pid = GetPlayerId(pc);
-                if (pid == byte.MaxValue) continue;
-
-                if (IsImpostorPlayer(pc) || IsNeutralPlayer(pc) || IsLazyPlayer(pc))
-                {
-                    continue;
-                }
-
-                candidatos.Add(pid);
-            }
-
-            if (candidatos.Count > 0)
-            {
-                var rng = new System.Random();
-                VidentePlayerId = candidatos[rng.Next(candidatos.Count)];
-            }
-
-            EnviarEstadoParaTodos();
-        }
-
-        public static void NotificarDespertarVidente()
-        {
-            if (VidenteDespertou || !ModAtivo || VidentePlayerId == byte.MaxValue) return;
-
-            VidenteDespertou = true;
-            TempoCooldownLocal = KillCooldownVidente;
-            EnviarEstadoParaTodos();
-
-            string nomeVidente = ObterNomePorId(VidentePlayerId) ?? "Um tripulante";
-            EnviarMensagemGlobalOuLocal(
-                "<color=#9B59B6><b>[VIDENTE]</b></color> <b>" + nomeVidente + "</b> completou todas as tasks e despertou como <color=#9B59B6><b>VIDENTE</b></color>!"
+            GUI.Label(
+                new Rect(0, (Screen.height - 40) / 2f, Screen.width, 40),
+                "<color=#FF8A00>VolkmannGG</color> teve a ideia da função",
+                _labelStyle
             );
         }
-
-        public static void EnviarEstadoParaTodos()
-        {
-            try
-            {
-                var pcType = AccessTools.TypeByName("PlayerControl");
-                var localPlayer = GetStaticOrProp(pcType, "LocalPlayer");
-                if (localPlayer == null) return;
-
-                var clientType = AccessTools.TypeByName("AmongUsClient");
-                var clientInstance = GetStaticOrProp(clientType, "Instance");
-                if (clientInstance == null) return;
-
-                var startRpc = AccessTools.Method(clientType, "StartRpcImmediately");
-                var finishRpc = AccessTools.Method(clientType, "FinishRpcImmediately");
-                if (startRpc == null || finishRpc == null) return;
-
-                var netIdProp = AccessTools.Property(pcType, "NetId") ?? AccessTools.Field(pcType, "NetId");
-                uint netId = Convert.ToUInt32(netIdProp.GetValue(localPlayer));
-
-                var writer = startRpc.Invoke(clientInstance, new object[] { netId, CustomRpcId, 1, -1 });
-                if (writer == null) return;
-
-                var wType = writer.GetType();
-                var writeBool = AccessTools.Method(wType, "Write", new[] { typeof(bool) });
-                var writeByte = AccessTools.Method(wType, "Write", new[] { typeof(byte) });
-
-                writeBool?.Invoke(writer, new object[] { ModAtivo });
-                writeBool?.Invoke(writer, new object[] { ChatVidenteBloqueado });
-                writeByte?.Invoke(writer, new object[] { VidentePlayerId });
-                writeBool?.Invoke(writer, new object[] { VidenteDespertou });
-
-                finishRpc.Invoke(clientInstance, new object[] { writer });
-            }
-            catch (Exception ex)
-            {
-                BepInEx.Logging.Logger.CreateLogSource(PluginName).LogError("Erro ao enviar RPC: " + ex.Message);
-            }
-        }
-
-        public static void ReceberRpc(byte callId, object reader)
-        {
-            if (callId != CustomRpcId || reader == null) return;
-
-            try
-            {
-                var rType = reader.GetType();
-                var readBool = AccessTools.Method(rType, "ReadBoolean");
-                var readByte = AccessTools.Method(rType, "ReadByte");
-
-                if (readBool != null && readByte != null)
-                {
-                    ModAtivo = Convert.ToBoolean(readBool.Invoke(reader, null));
-                    ChatVidenteBloqueado = Convert.ToBoolean(readBool.Invoke(reader, null));
-                    VidentePlayerId = Convert.ToByte(readByte.Invoke(reader, null));
-                    VidenteDespertou = Convert.ToBoolean(readBool.Invoke(reader, null));
-                }
-            }
-            catch (Exception ex)
-            {
-                BepInEx.Logging.Logger.CreateLogSource(PluginName).LogError("Erro ao ler RPC: " + ex.Message);
-            }
-        }
-
-        public static void EnviarMensagemGlobalOuLocal(string mensagem)
-        {
-            try
-            {
-                var pcType = AccessTools.TypeByName("PlayerControl");
-                var localPlayer = GetStaticOrProp(pcType, "LocalPlayer");
-                if (localPlayer == null) return;
-
-                var rpcSendChat = AccessTools.Method(pcType, "RpcSendChat", new[] { typeof(string) });
-                if (EhHostLocal() && rpcSendChat != null)
-                {
-                    rpcSendChat.Invoke(localPlayer, new object[] { mensagem });
-                    return;
-                }
-
-                MostrarMensagemLocalChat(mensagem);
-            }
-            catch
-            {
-                MostrarMensagemLocalChat(mensagem);
-            }
-        }
-
-        public static void MostrarMensagemLocalChat(string mensagem)
-        {
-            try
-            {
-                var hudType = AccessTools.TypeByName("HudManager");
-                var hud = GetStaticOrProp(hudType, "Instance");
-                if (hud == null) return;
-
-                var chat = GetMember(hud, "Chat");
-                if (chat == null) return;
-
-                var pcType = AccessTools.TypeByName("PlayerControl");
-                var localPlayer = GetStaticOrProp(pcType, "LocalPlayer");
-                var addChat = AccessTools.Method(chat.GetType(), "AddChat");
-
-                if (localPlayer != null && addChat != null)
-                {
-                    addChat.Invoke(chat, new object[] { localPlayer, mensagem, false });
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        public static void MostrarAvisoSabotagem(string texto)
-        {
-            TextoAvisoSabotagem = texto;
-            TempoAvisoSabotagem = 2.5f;
-        }
-
-        public static List<object> GetAllPlayerControls()
-        {
-            var result = new List<object>();
-            var pcType = AccessTools.TypeByName("PlayerControl");
-            var listObj = GetStaticOrProp(pcType, "AllPlayerControls");
-            if (listObj == null) return result;
-
-            var countProp = AccessTools.Property(listObj.GetType(), "Count");
-            var itemProp = AccessTools.Property(listObj.GetType(), "Item");
-            if (countProp == null || itemProp == null) return result;
-
-            int count = Convert.ToInt32(countProp.GetValue(listObj));
-            for (int i = 0; i < count; i++)
-            {
-                var item = itemProp.GetValue(listObj, new object[] { i });
-                if (item != null) result.Add(item);
-            }
-            return result;
-        }
-
-        public static byte GetPlayerId(object playerControl)
-        {
-            if (playerControl == null) return byte.MaxValue;
-            var val = GetMember(playerControl, "PlayerId");
-            return val != null ? Convert.ToByte(val) : byte.MaxValue;
-        }
-
-        public static string ObterNomePorId(byte playerId)
-        {
-            foreach (var pc in GetAllPlayerControls())
-            {
-                if (GetPlayerId(pc) == playerId)
-                {
-                    var data = GetMember(pc, "Data");
-                    var name = data != null ? GetMember(data, "PlayerName") : GetMember(pc, "name");
-                    return name?.ToString();
-                }
-            }
-            return null;
-        }
-
-        public static bool IsImpostorPlayer(object playerControl)
-        {
-            try
-            {
-                var data = GetMember(playerControl, "Data");
-                if (data == null) return false;
-                var isImp = GetMember(data, "IsImpostor");
-                if (isImp != null && Convert.ToBoolean(isImp)) return true;
-
-                var role = GetMember(data, "Role");
-                if (role != null)
-                {
-                    var teamType = GetMember(role, "TeamType");
-                    if (teamType != null && teamType.ToString().Contains("Impostor"))
-                    {
-                        return true;
-                    }
-                }
-            }
-            catch
-            {
-            }
-            return false;
-        }
-
-        public static bool IsNeutralPlayer(object playerControl)
-        {
-            try
-            {
-                var data = GetMember(playerControl, "Data");
-                var role = data != null ? GetMember(data, "Role") : null;
-                if (role != null)
-                {
-                    string roleName = role.GetType().Name.ToLowerInvariant();
-                    if (roleName.Contains("neutral") || roleName.Contains("jackal") || roleName.Contains("jester") || roleName.Contains("executioner"))
-                    {
-                        return true;
-                    }
-                }
-            }
-            catch
-            {
-            }
-            return false;
-        }
-
-        public static bool IsLazyPlayer(object playerControl)
-        {
-            try
-            {
-                var data = GetMember(playerControl, "Data");
-                var role = data != null ? GetMember(data, "Role") : null;
-                if (role != null)
-                {
-                    string roleName = role.GetType().Name.ToLowerInvariant();
-                    if (roleName.Contains("lazy") || roleName.Contains("preguic"))
-                    {
-                        return true;
-                    }
-                }
-            }
-            catch
-            {
-            }
-            return false;
-        }
-
-        public static bool VerificarTodasTasksConcluidas()
-        {
-            try
-            {
-                var pcType = AccessTools.TypeByName("PlayerControl");
-                var localPlayer = GetStaticOrProp(pcType, "LocalPlayer");
-                if (localPlayer == null) return false;
-
-                var tasksObj = GetMember(localPlayer, "myTasks");
-                if (tasksObj == null) return false;
-
-                var countProp = AccessTools.Property(tasksObj.GetType(), "Count");
-                var itemProp = AccessTools.Property(tasksObj.GetType(), "Item");
-                if (countProp == null || itemProp == null) return false;
-
-                int count = Convert.ToInt32(countProp.GetValue(tasksObj));
-                if (count == 0) return false;
-
-                for (int i = 0; i < count; i++)
-                {
-                    var task = itemProp.GetValue(tasksObj, new object[] { i });
-                    if (task == null) continue;
-
-                    var isComplete = GetMember(task, "IsComplete");
-                    if (isComplete != null && !Convert.ToBoolean(isComplete))
-                    {
-                        return false;
-                    }
-                }
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        public static object GetStaticOrProp(Type type, string name)
-        {
-            if (type == null) return null;
-            return AccessTools.Property(type, name)?.GetValue(null)
-                ?? AccessTools.Field(type, name)?.GetValue(null);
-        }
-
-        public static object GetMember(object instance, string name)
-        {
-            if (instance == null) return null;
-            var t = instance.GetType();
-            return AccessTools.Property(t, name)?.GetValue(instance)
-                ?? AccessTools.Field(t, name)?.GetValue(instance);
-        }
     }
-
-    [HarmonyPatch]
-    public static class ChatCommandAndBlockPatch
-    {
-        [HarmonyTargetMethod]
-        public static MethodBase TargetMethod()
-        {
-            var t = AccessTools.TypeByName("ChatController");
-            return t != null ? AccessTools.Method(t, "SendChat") : null;
-        }
-
-        public static bool Prefix(object __instance)
-        {
-            try
-            {
-                var freeChat = DashInoModPlugin.GetMember(__instance, "freeChatField");
-                string msg = null;
-
-                if (freeChat != null)
-                {
-                    msg = DashInoModPlugin.GetMember(freeChat, "Text") as string;
-                    if (string.IsNullOrWhiteSpace(msg))
-                    {
-                        var textArea = DashInoModPlugin.GetMember(freeChat, "textArea");
-                        if (textArea != null)
-                        {
-                            msg = DashInoModPlugin.GetMember(textArea, "text") as string;
-                        }
-                    }
-                }
-
-                if (string.IsNullOrWhiteSpace(msg)) return true;
-                string texto = msg.Trim();
-
-                if (texto.Equals("/modino", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (DashInoModPlugin.EhHostLocal())
-                    {
-                        DashInoModPlugin.AlternarModino();
-                    }
-                    LimparCampoChat(freeChat);
-                    return false;
-                }
-
-                if (texto.Equals("/block", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (DashInoModPlugin.EhHostLocal())
-                    {
-                        DashInoModPlugin.AlternarBlock();
-                    }
-                    LimparCampoChat(freeChat);
-                    return false;
-                }
-
-                if (DashInoModPlugin.SouOVidenteLocal() &&
-                    DashInoModPlugin.VidenteEstaAtivoComPoderes() &&
-                    DashInoModPlugin.ChatVidenteBloqueado)
-                {
-                    LimparCampoChat(freeChat);
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                BepInEx.Logging.Logger.CreateLogSource(DashInoModPlugin.PluginName).LogError("Erro no chat patch: " + ex.Message);
-            }
-
-            return true;
-        }
-
-        private static void LimparCampoChat(object freeChat)
-        {
-            if (freeChat == null) return;
-            var clear = AccessTools.Method(freeChat.GetType(), "Clear");
-            if (clear != null)
-            {
-                clear.Invoke(freeChat, null);
-                return;
-            }
-            var textArea = DashInoModPlugin.GetMember(freeChat, "textArea");
-            if (textArea != null)
-            {
-                AccessTools.Method(textArea.GetType(), "Clear")?.Invoke(textArea, null);
-            }
-        }
-    }
-
-    [HarmonyPatch]
-    public static class ApagarMensagemVidentePatch
-    {
-        [HarmonyTargetMethod]
-        public static MethodBase TargetMethod()
-        {
-            var t = AccessTools.TypeByName("ChatController");
-            if (t == null) return null;
-            return AccessTools.GetDeclaredMethods(t).FirstOrDefault(m => m.Name == "AddChat");
-        }
-
-        public static void Postfix(object __instance, object[] __args)
-        {
-            try
-            {
-                if (!DashInoModPlugin.ModAtivo ||
-                    DashInoModPlugin.VidentePlayerId == byte.MaxValue ||
-                    !DashInoModPlugin.VidenteDespertou ||
-                    !DashInoModPlugin.ChatVidenteBloqueado)
-                {
-                    return;
-                }
-
-                if (__args == null || __args.Length == 0 || __args[0] == null) return;
-
-                byte senderId = DashInoModPlugin.GetPlayerId(__ar
+}

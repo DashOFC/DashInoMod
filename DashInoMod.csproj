@@ -1,26 +1,17 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net6.0</TargetFramework>
-    <LangVersion>latest</LangVersion>
-    <AssemblyName>DashInoMod</AssemblyName>
-    <RootNamespace>DashInoMod</RootNamespace>
-    <Version>1.0.0</Version>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <RestoreAdditionalProjectSources>
-      https://api.nuget.org/v3/index.json;
-      https://nuget.bepinex.dev/v3/index.json;
-      https://nuget.samboy.dev/v3/index.json
-    </RestoreAdditionalProjectSources>
-  </PropertyGroup>
+<ItemGroup>
+  <Reference Include="BepInEx">
+    <HintPath>C:\caminho\para\BepInEx\core\BepInEx.dll</HintPath>
+  </Reference>
 
-  <ItemGroup>
-    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.793" GeneratePathProperty="true" />
-    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" />
-    <PackageReference Include="AmongUs.GameLibs.Steam" Version="2024.10.29" GeneratePathProperty="true" />
-  </ItemGroup>
+  <Reference Include="UnityEngine">
+    <HintPath>C:\caminho\para\o\jogo\Dash\Data\Managed\UnityEngine.dll</HintPath>
+  </Reference>
 
-  <ItemGroup>
-    <Reference Include="$(PkgAmongUs_GameLibs_Steam)/lib/**/*.dll" Private="false" />
-    <Reference Include="$(PkgBepInEx_Unity_IL2CPP)/lib/**/*.dll" Private="false" />
-  </ItemGroup>
-</Project>
+  <Reference Include="UnityEngine.CoreModule">
+    <HintPath>C:\caminho\para\o\jogo\Dash\Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+  </Reference>
+
+  <Reference Include="Unity.TextMeshPro">
+    <HintPath>C:\caminho\para\o\jogo\Dash\Data\Managed\Unity.TextMeshPro.dll</HintPath>
+  </Reference>
+</ItemGroup>

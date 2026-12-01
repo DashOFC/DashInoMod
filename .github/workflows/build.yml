@@ -19,7 +19,7 @@ jobs:
           dotnet-version: '6.0.x'
 
       - name: Restore dependencies
-        run: dotnet restore DashInoMod.csproj
+        run: dotnet restore DashInoMod.csproj --force
 
       - name: Build release DLL
         run: dotnet build DashInoMod.csproj -c Release --no-restore

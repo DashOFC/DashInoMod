@@ -20,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="$(PkgAmongUs_GameLibs_Steam)\lib\net6.0\*.dll" Private="false" />
-    <Reference Include="$(PkgBepInEx_Unity_IL2CPP)\lib\net6.0\*.dll" Private="false" />
+    <Reference Include="$(PkgAmongUs_GameLibs_Steam)/lib/**/*.dll" Private="false" />
+    <Reference Include="$(PkgBepInEx_Unity_IL2CPP)/lib/**/*.dll" Private="false" />
   </ItemGroup>
 </Project>

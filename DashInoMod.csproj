@@ -1,17 +1,54 @@
-<ItemGroup>
-  <Reference Include="BepInEx">
-    <HintPath>C:\caminho\para\BepInEx\core\BepInEx.dll</HintPath>
-  </Reference>
+using System;
+using System.Linq;
 
-  <Reference Include="UnityEngine">
-    <HintPath>C:\caminho\para\o\jogo\Dash\Data\Managed\UnityEngine.dll</HintPath>
-  </Reference>
+namespace DashinoMod
+{
+    public static class Commands
+    {
+        public static bool ModEnabled = false;
+        public static bool VidenteBlocked = false;
+        public static float VidenteCooldown = 25f;
 
-  <Reference Include="UnityEngine.CoreModule">
-    <HintPath>C:\caminho\para\o\jogo\Dash\Data\Managed\UnityEngine.CoreModule.dll</HintPath>
-  </Reference>
+        public static void HandleCommand(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return;
 
-  <Reference Include="Unity.TextMeshPro">
-    <HintPath>C:\caminho\para\o\jogo\Dash\Data\Managed\Unity.TextMeshPro.dll</HintPath>
-  </Reference>
-</ItemGroup>
+            var parts = message.Trim().Split(' ');
+            var cmd = parts[0].ToLowerInvariant();
+
+            if (cmd == "/atmod")
+            {
+                ModEnabled = !ModEnabled;
+                ChatHelper.ShowMessage($"Mod {(ModEnabled ? "ativado" : "desativado")}.");
+                return;
+            }
+
+            if (cmd == "/block")
+            {
+                VidenteBlocked = !VidenteBlocked;
+                ChatHelper.ShowMessage($"Vidente {(VidenteBlocked ? "bloqueado" : "desbloqueado")}.");
+                return;
+            }
+
+            if (cmd == "/cd")
+            {
+                if (parts.Length < 2)
+                {
+                    ChatHelper.ShowMessage("Use: /cd <numero>");
+                    return;
+                }
+
+                if (float.TryParse(parts[1], out float value))
+                {
+                    VidenteCooldown = value;
+                    ChatHelper.ShowMessage($"Cooldown da Vidente definido para {value}.");
+                }
+                else
+                {
+                    ChatHelper.ShowMessage("Número inválido.");
+                }
+                return;
+            }
+        }
+    }
+}
